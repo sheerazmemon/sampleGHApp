@@ -1,0 +1,36 @@
+name: Prod Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Authenticate to ServiceNow
+        env:
+          SN_INSTANCE_URL: ${{ secrets.SN_INSTANCE_URL }}
+          SN_USERNAME: ${{ secrets.SN_USERNAME }}
+          SN_PASSWORD: ${{ secrets.SN_PASSWORD }}
+        run: |
+          echo "$SN_PASSWORD" | npx now-sdk auth --add "$SN_INSTANCE_URL" \
+            --type basic --alias ci --username "$SN_USERNAME" --password-stdin
+
+      - name: Install app on instance
+        run: npx now-sdk install --auth ci --async false

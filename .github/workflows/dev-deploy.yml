@@ -1,0 +1,55 @@
+name: Dev Deploy
+
+on:
+  push:
+    branches: [dev]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Authenticate to ServiceNow
+        env:
+          SN_INSTANCE_URL: ${{ secrets.SN_INSTANCE_URL }}
+          SN_USERNAME: ${{ secrets.SN_USERNAME }}
+          SN_PASSWORD: ${{ secrets.SN_PASSWORD }}
+        run: |
+          echo "$SN_PASSWORD" | npx now-sdk auth --add "$SN_INSTANCE_URL" \
+            --type basic --alias ci --username "$SN_USERNAME" --password-stdin
+
+      - name: Install app on instance
+        run: npx now-sdk install --auth ci --async false
+
+  promote:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Open PR from dev to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head dev --base main --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            echo "PR #$existing already open"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --head dev --base main \
+              --title "Promote dev to main" \
+              --body "Automated PR opened after a successful dev deploy. Merging starts the prod workflow."
+          fi
